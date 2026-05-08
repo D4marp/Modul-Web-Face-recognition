@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Face Recognition Demo</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script src="/env-config.js"></script>
+  <style>
+    body { background: #f0f2f5; }
+    .card  { border-radius: 14px; box-shadow: 0 2px 14px rgba(0,0,0,0.09); }
+    .preview-box {
+      height: 240px; border: 2px dashed #ccc; border-radius: 14px;
+      display: flex; align-items: center; justify-content: center;
+      overflow: hidden; background: #fafafa; cursor: pointer;
+      transition: border-color .2s;
+    }
+    .preview-box:hover { border-color: #2563EB; }
+    .preview-box img { width: 100%; height: 100%; object-fit: cover; border-radius: 12px; }
+    .bar-wrap { height: 14px; border-radius: 8px; background: #e5e7eb; overflow: hidden; }
+    .bar-fill  { height: 100%; border-radius: 8px; transition: width .5s ease; }
+    .toast-stack { position: fixed; top: 1rem; right: 1rem; z-index: 9999; min-width: 280px; }
+    .fade-enter-active, .fade-leave-active { transition: opacity .3s, transform .3s; }
+    .fade-enter-from, .fade-leave-to { opacity: 0; transform: translateY(-8px); }
+  </style>
+</head>
+<body>
+
+<div id="app">
+
+  <!-- ===== Toast Notifikasi ===== -->
+  <div class="toast-stack">
+    <transition-group name="v">
+      <div v-for="t in toasts" :key="t.id" class="toast-item"
+           :style="{ background: t.type==='success' ? '#16a34a' : t.type==='danger' ? '#dc2626' : '#d97706' }">
+        <span>{{ t.msg }}</span>
+        <button type="button" class="btn-close btn-close-white ms-3" @click="removeToast(t.id)"></button>
+      </div>
+    </transition-group>
+  </div>
+
+  <div class="container py-4" style="max-width:720px">
+    <!-- Header -->
+    <h3 class="fw-bold mb-1">🎭 Face Recognition Demo</h3>
+    <p class="text-muted mb-4">Daftar wajah &amp; uji kemiripan — tanpa login</p>
+
+    <!-- Tabs -->
+    <ul class="nav nav-tabs mb-4">
+      <li class="nav-item">
+        <button class="nav-link" :class="{active: tab==='register'}" @click="switchTab('register')">
+          📷 Daftar Wajah
+        </button>
+      </li>
+      <li class="nav-item">
+        <button class="nav-link" :class="{active: tab==='verify'}" @click="switchTab('verify')">
+          🔍 Uji Kemiripan
+        </button>
+      </li>
+      <li class="nav-item">
+        <button class="nav-link" :class="{active: tab==='list'}" @click="switchTab('list')">
+          📋 Terdaftar
+          <span v-if="faces.length" class="badge bg-secondary ms-1">{{ faces.length }}</span>
+        </button>
+      </li>
+    </ul>
+
+    <!-- ===== TAB: Register ===== -->
+    <div v-show="tab==='register'">
+      <div class="card p-4">
+        <h5 class="mb-3 fw-bold">Daftarkan Wajah Baru</h5>
+
+        <div class="mb-3">
+          <label class="form-label fw-semibold">Nama</label>
+          <input v-model="reg.name" type="text" class="form-control" placeholder="Contoh: Budi Santoso" />
+        </div>
+
+        <label class="form-label fw-semibold">Foto Wajah</label>
+        <div class="preview-box mb-2" @click="triggerFile('regFile')">
+          <img v-if="reg.preview" :src="reg.preview" alt="preview" />
+          <div v-else class="text-center text-muted">
+            <div style="font-size:2.5rem">📷</div>
+            <div class="small mt-1">Klik untuk pilih foto</div>
+          </div>
+        </div>
+        <input ref="regFile" type="file" accept="image/*" @change="onFileChange($event, 'reg')" />
+
+        <button class="btn btn-primary w-100 mt-2" :disabled="reg.loading" @click="registerFace">
+          <span v-if="reg.loading" class="spinner-border spinner-border-sm me-2"></span>
+          {{ reg.loading ? 'Mendaftar...' : 'Daftarkan Wajah' }}
+        </button>
+
+        <div v-if="reg.result" class="alert mt-3 mb-0"
+             :class="reg.result.ok ? 'alert-success' : 'alert-danger'">
+          {{ reg.result.msg }}
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== TAB: Verify ===== -->
+    <div v-show="tab==='verify'">
+      <div class="card p-4">
+        <h5 class="mb-3 fw-bold">Uji Kemiripan Wajah</h5>
+
+        <label class="form-label fw-semibold">Foto untuk Dicocokkan</label>
+        <div class="preview-box mb-2" @click="triggerFile('verFile')">
+          <img v-if="ver.preview" :src="ver.preview" alt="preview" />
+          <div v-else class="text-center text-muted">
+            <div style="font-size:2.5rem">🔍</div>
+            <div class="small mt-1">Klik untuk pilih foto</div>
+          </div>
+        </div>
+        <input ref="verFile" type="file" accept="image/*" @change="onFileChange($event, 'ver')" />
+
+        <button class="btn btn-success w-100 mt-2 mb-4" :disabled="ver.loading || !ver.file" @click="verifyFace">
+          <span v-if="ver.loading" class="spinner-border spinner-border-sm me-2"></span>
+          {{ ver.loading ? 'Mencocokkan...' : 'Cocokkan Wajah' }}
+        </button>
+
+        <div v-if="ver.error" class="alert alert-danger">{{ ver.error }}</div>
+
+        <div v-if="ver.result">
+          <div v-if="ver.result.best_match" class="alert alert-success d-flex align-items-center gap-2 mb-3">
+            <span style="font-size:1.5rem">✅</span>
+            <div>
+              <div class="fw-bold fs-5">{{ ver.result.best_match.name }}</div>
+              <div class="small">Kemiripan: <strong>{{ ver.result.best_match.similarity }}%</strong></div>
+            </div>
+          </div>
+          <div v-else class="alert alert-secondary mb-3">
+            ❌ Tidak ada wajah yang cocok melewati threshold
+          </div>
+
+          <h6 class="text-muted fw-semibold mb-2">Semua Perbandingan</h6>
+          <div v-for="m in ver.result.matches.slice(0,8)" :key="m.name" class="mb-3">
+            <div class="d-flex justify-content-between mb-1">
+              <span class="fw-semibold">{{ m.name }}</span>
+              <span class="badge" :class="m.match ? 'bg-success' : 'bg-secondary'">
+                {{ m.similarity }}%
+              </span>
+            </div>
+            <div class="bar-wrap">
+              <div class="bar-fill"
+                   :style="{
+                     width: Math.min(100, m.similarity) + '%',
+                     background: m.similarity >= 60 ? '#16a34a' : m.similarity >= 40 ? '#d97706' : '#dc2626'
+                   }">
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== TAB: Daftar Terdaftar ===== -->
+    <div v-show="tab==='list'">
+      <div class="card p-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="mb-0 fw-bold">Wajah Terdaftar</h5>
+          <button class="btn btn-sm btn-outline-secondary" :disabled="listLoading" @click="loadFaces">
+            <span v-if="listLoading" class="spinner-border spinner-border-sm me-1"></span>
+            ↺ Refresh
+          </button>
+        </div>
+
+        <div v-if="listError" class="alert alert-danger">{{ listError }}</div>
+
+        <div v-else-if="faces.length === 0 && !listLoading" class="text-muted text-center py-4">
+          <div style="font-size:2.5rem">🙁</div>
+          <div class="mt-1">Belum ada wajah terdaftar</div>
+        </div>
+
+        <div v-for="f in faces" :key="f.name"
+             class="d-flex justify-content-between align-items-center border-bottom py-2">
+          <div>
+            <span class="fw-semibold">{{ f.name }}</span>
+            <span class="text-muted ms-2 small">{{ f.photos }} foto</span>
+          </div>
+          <button class="btn btn-sm btn-outline-danger" @click="deleteFace(f.name)">Hapus</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+const { createApp, ref, reactive, onMounted } = Vue;
+
+// Load API base URL from environment (injected by Docker) or fallback to localhost
+const API_BASE = (window.__ENV__ && window.__ENV__.API_BASE_URL) || 'http://localhost:8000';
+
+createApp({
+  setup() {
+    const tab = ref('register');
+    const toasts = ref([]);
+
+    const reg = reactive({ name: '', file: null, preview: null, loading: false, result: null });
+    const ver = reactive({ file: null, preview: null, loading: false, result: null, error: null });
+
+    const faces = ref([]);
+    const listLoading = ref(false);
+    const listError = ref(null);
+
+    const regFile = ref(null);
+    const verFile = ref(null);
+
+    function toast(msg, type = 'success') {
+      const id = Date.now();
+      toasts.value.push({ id, msg, type });
+      setTimeout(() => removeToast(id), 3500);
+    }
+    function removeToast(id) {
+      toasts.value = toasts.value.filter(t => t.id !== id);
+    }
+
+    function triggerFile(refName) {
+      if (refName === 'regFile') regFile.value.click();
+      else verFile.value.click();
+    }
+
+    function fileToBase64(file) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = e => resolve(e.target.result);
+        r.onerror = reject;
+        r.readAsDataURL(file);
+      });
+    }
+
+    function onFileChange(e, which) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        if (which === 'reg') { reg.file = file; reg.preview = ev.target.result; reg.result = null; }
+        else { ver.file = file; ver.preview = ev.target.result; ver.result = null; ver.error = null; }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function registerFace() {
+      if (!reg.name.trim()) return toast('Masukkan nama terlebih dahulu', 'warning');
+      if (!reg.file) return toast('Pilih foto terlebih dahulu', 'warning');
+      reg.loading = true; reg.result = null;
+      try {
+        const image = await fileToBase64(reg.file);
+        const res = await fetch(`${API_BASE}/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: reg.name.trim(), image }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Gagal mendaftar');
+        reg.result = { ok: true, msg: data.message };
+        toast(data.message);
+        reg.name = ''; reg.file = null; reg.preview = null;
+        if (regFile.value) regFile.value.value = '';
+      } catch (e) {
+        reg.result = { ok: false, msg: e.message };
+        toast(e.message, 'danger');
+      } finally {
+        reg.loading = false;
+      }
+    }
+
+    async function verifyFace() {
+      if (!ver.file) return;
+      ver.loading = true; ver.result = null; ver.error = null;
+      try {
+        const image = await fileToBase64(ver.file);
+        const res = await fetch(`${API_BASE}/verify`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Gagal verifikasi');
+        ver.result = data;
+      } catch (e) {
+        ver.error = e.message;
+        toast(e.message, 'danger');
+      } finally {
+        ver.loading = false;
+      }
+    }
+
+    async function loadFaces() {
+      listLoading.value = true; listError.value = null;
+      try {
+        const res = await fetch(`${API_BASE}/faces`);
+        if (!res.ok) throw new Error('Gagal memuat daftar');
+        const data = await res.json();
+        faces.value = data.faces || [];
+      } catch (e) {
+        listError.value = e.message;
+      } finally {
+        listLoading.value = false;
+      }
+    }
+
+    async function deleteFace(name) {
+      if (!confirm(`Hapus wajah "${name}"?`)) return;
+      try {
+        const res = await fetch(`${API_BASE}/faces/${encodeURIComponent(name)}`, { method: 'DELETE' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Gagal hapus');
+        toast(data.message);
+        loadFaces();
+      } catch (e) {
+        toast(e.message, 'danger');
+      }
+    }
+
+    function switchTab(name) {
+      tab.value = name;
+      if (name === 'list') loadFaces();
+    }
+
+    onMounted(loadFaces);
+
+    return {
+      tab, toasts, removeToast,
+      reg, ver, regFile, verFile,
+      triggerFile, onFileChange,
+      registerFace, verifyFace,
+      faces, listLoading, listError, loadFaces, deleteFace,
+      switchTab,
+    };
+  }
+}).mount('#app');
+</script>
+</body>
+</html>
