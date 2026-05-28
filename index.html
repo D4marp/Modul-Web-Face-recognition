@@ -188,8 +188,8 @@
 <script>
 const { createApp, ref, reactive, onMounted } = Vue;
 
-// Load API base URL from environment (injected by Docker) or fallback to localhost
-const API_BASE = (window.__ENV__ && window.__ENV__.API_BASE_URL) || 'http://localhost:8000';
+// Load API base URL from environment (injected by Docker) or fallback to production
+const API_BASE = (window.__ENV__ && window.__ENV__.API_BASE_URL) || 'http://modul-be-face-recognition.paas.hcm-lab.id';
 
 createApp({
   setup() {

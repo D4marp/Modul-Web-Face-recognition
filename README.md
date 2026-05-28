@@ -28,7 +28,10 @@ open http://localhost:3000
 
 ```bash
 docker build -t face-web .
+# Development
 docker run -p 3000:80 -e VITE_API_BASE_URL=http://localhost:8000 face-web
+# Production
+docker run -p 3000:80 -e VITE_API_BASE_URL=http://modul-be-face-recognition.paas.hcm-lab.id face-web
 ```
 
 ## 🔧 Environment Variables
@@ -36,7 +39,10 @@ docker run -p 3000:80 -e VITE_API_BASE_URL=http://localhost:8000 face-web
 Copy `.env.example` → `.env`:
 
 ```env
+# Development
 VITE_API_BASE_URL=http://localhost:8000
+# Production
+VITE_API_BASE_URL=http://modul-be-face-recognition.paas.hcm-lab.id
 ```
 
 File `env-config.js` akan di-generate otomatis oleh Docker saat runtime.
